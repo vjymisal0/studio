@@ -52,6 +52,31 @@ export const syncOptionSchema = z.enum( [
 ] );
 export type SyncOption = z.infer< typeof syncOptionSchema >;
 
+export const pushSetting = z.enum( [ 'title', 'tagline', 'theme', 'plugins', 'comments' ] );
+export const pushContentType = z.enum( [ 'posts', 'pages', 'categories', 'tags', 'media' ] );
+const count = z.number().int().nonnegative();
+
+export const pushChangeReportSchema = z.object( {
+	settings: z.object( {
+		changed: z.array( pushSetting ),
+		unavailable: z.array( pushSetting ),
+	} ),
+	content: z
+		.array(
+			z.object( {
+				type: pushContentType,
+				counts: z.object( { added: count, updated: count, removed: count } ).nullable(),
+			} )
+		)
+		.optional(),
+} );
+
+export type PushChangeReport = z.infer< typeof pushChangeReportSchema >;
+
+export function pushesDatabase( optionsToSync: SyncOption[] | undefined ): boolean {
+	return !! optionsToSync?.some( ( option ) => option === 'all' || option === 'sqls' );
+}
+
 // Push selects local paths (relative, e.g. "wp-content/plugins/foo").
 export type PushSyncOptions = {
 	optionsToSync?: SyncOption[];

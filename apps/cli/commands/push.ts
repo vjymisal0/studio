@@ -14,6 +14,7 @@ import {
 } from '@studio/common/lib/sync/build-sync-event-props';
 import { SYNC_IGNORE_DEFAULTS } from '@studio/common/lib/sync/constants';
 import { getPushUsersWarning, pushesDatabase } from '@studio/common/lib/sync/push-warnings';
+import { describePushChangeReport } from '@studio/common/lib/sync/push-change-report';
 import { withRemoteEnvironment } from '@studio/common/lib/sync/remote-environment';
 import { SyncCommandLoggerAction as LoggerAction } from '@studio/common/logger-actions';
 import { SyncOption } from '@studio/common/types/sync';
@@ -68,6 +69,7 @@ import type {
 	SyncSelectionProps,
 } from '@studio/common/lib/sync/build-sync-event-props';
 import type { SyncFailurePhase } from '@studio/common/lib/sync/classify-sync-failure';
+import type { PushChangeReport } from '@studio/providers/wpcom';
 import type { PushPhase, SyncSite } from '@studio/common/types/sync';
 import type { builder } from 'cli/commands/push.command';
 import type { CommandArgs } from 'cli/types';
@@ -75,6 +77,7 @@ import type { CommandArgs } from 'cli/types';
 const defaultLogger = new Logger< LoggerAction >();
 
 type RemoteSite = ProviderSites[ SitesProviderId ];
+type PushedSite = RemoteSite & { changeReport?: PushChangeReport };
 type Config = ProviderConfigs[ SitesProviderId ];
 
 /**
@@ -89,7 +92,7 @@ export async function runCommand(
 	remoteSiteIdentifier?: string,
 	logger: Logger< LoggerAction > = defaultLogger,
 	{ includeOnly, dryRun = false, review }: PushFlags = {}
-): Promise< RemoteSite | undefined > {
+): Promise< PushedSite | undefined > {
 	const startedAt = Date.now();
 	const { provider, identifier } = parseRemoteSite( remoteSiteIdentifier );
 	// The remote site is only known part-way through, but the setup steps before
@@ -142,6 +145,7 @@ export async function runCommand(
 		await reportSyncActivity( pushed.siteId, {
 			...settled,
 			remoteSiteId: pushed.remoteSite?.id,
+			...( pushed.changeReport && { changeReport: pushed.changeReport } ),
 			...( pushed.launchError
 				? { kind: 'error', message: pushed.launchError }
 				: { kind: pushed.completed ? 'success' : 'cancelled' } ),
@@ -160,7 +164,10 @@ export async function runCommand(
 			} )
 		);
 	}
-	return pushed.completed ? pushed.remoteSite : undefined;
+	if ( ! pushed.completed || ! pushed.remoteSite ) return undefined;
+	return pushed.changeReport
+		? { ...pushed.remoteSite, changeReport: pushed.changeReport }
+		: pushed.remoteSite;
 }
 
 type PushFlags = {
@@ -176,6 +183,7 @@ type PushOutcome = {
 	remoteSite?: RemoteSite;
 	completed?: boolean;
 	launchError?: string;
+	changeReport?: PushChangeReport;
 	// The step a failure is attributed to when its error names no cause of its own.
 	failurePhase?: SyncFailurePhase;
 };
@@ -412,6 +420,7 @@ async function runPush(
 				)
 			);
 			pushed.launchError = result?.launchError;
+			pushed.changeReport = result?.changeReport;
 			if ( launchAfterPush && ! pushed.launchError ) {
 				( remoteSite as SyncSite ).launchAfterPush = false;
 			}
@@ -718,6 +727,10 @@ export async function commandHandler( argv: CommandArgs< typeof builder > ) {
 			dryRun: argv.dryRun,
 			review: reviewInTerminal,
 		} );
+		const changeReport = remoteSite?.changeReport;
+		if ( changeReport && ! process.send ) {
+			console.error( describePushChangeReport( changeReport ) );
+		}
 		defaultLogger.reportResult( remoteSite && syncedSite( remoteSite ) );
 	} catch ( error ) {
 		if ( error instanceof LoggerError ) {

@@ -15,7 +15,9 @@ import {
 } from './api';
 import { wpcomClient } from '../api';
 import { createPreview, deletePreview, getEditedAt, listPreviews, updatePreview } from './previews';
+import { comparePushSnapshots, readPushSnapshot } from './push-change-report';
 import { enableReprintExporter, getReprintApiUrl, installReprintPublicKey } from './reprint';
+import { pushesDatabase } from './site';
 import { createTusUpload } from './upload';
 import { getWpcomSiteVisibility, setWpcomSiteVisibility } from './visibility';
 import type { PushStatus, SitesServices } from '../../types';
@@ -253,8 +255,13 @@ export const wpcomSites: SitesServices< WpcomConfig, SyncSite > = {
 
 		// The live site runs one import at a time and refuses another with a 409 while one runs: wait
 		// for it to end, then start this one from the archive already uploaded.
+		const readSnapshot = () =>
+			readPushSnapshot( token, site.id, pushesDatabase( options.optionsToSync ), signal );
+		let before: Awaited< ReturnType< typeof readSnapshot > > | undefined;
 		for (;;) {
 			onStatus( { phase: 'creatingRemoteBackup', progress: 0 } );
+			before = await readSnapshot();
+			signal?.throwIfAborted();
 			const conflict = await step(
 				__( 'Failed to initiate import on remote site' ),
 				'remote_import',
@@ -300,6 +307,7 @@ export const wpcomSites: SitesServices< WpcomConfig, SyncSite > = {
 				'remote_import'
 			);
 		}
+		const changeReport = comparePushSnapshots( before, await readSnapshot() );
 		if ( options.launchAfterPush ) {
 			onStatus( { phase: 'launching' } );
 			try {
@@ -307,6 +315,7 @@ export const wpcomSites: SitesServices< WpcomConfig, SyncSite > = {
 			} catch ( error ) {
 				const reason = error instanceof Error && 'error' in error ? String( error.error ) : '';
 				return {
+					changeReport,
 					launchError:
 						reason === 'email_unverified'
 							? __(
@@ -322,6 +331,7 @@ export const wpcomSites: SitesServices< WpcomConfig, SyncSite > = {
 				};
 			}
 		}
+		return { changeReport };
 	},
 
 	previews: {

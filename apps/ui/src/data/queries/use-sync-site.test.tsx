@@ -748,3 +748,32 @@ it.each( [ 'preview', 'push' ] as const )(
 		} );
 	}
 );
+
+it( 'shows the completed push report and copies its full text', async () => {
+	const siteId = 'push-report-site';
+	const { connector, publish } = setup( <SyncActivityEvents /> );
+	act( () => publish( { siteId, activity: { kind: 'pending', direction: 'push' } } ) );
+	act( () =>
+		publish( {
+			siteId,
+			activity: {
+				kind: 'success',
+				direction: 'push',
+				changeReport: {
+					settings: { changed: [ 'title' ], unavailable: [] },
+					content: [ { type: 'posts', counts: { added: 2, updated: 1, removed: 1 } } ],
+				},
+			},
+		} )
+	);
+	const notice = getVisibleToasts().find( ( item ) => item.id === `push-${ siteId }` );
+	expect( notice ).toMatchObject( {
+		title: 'Changes published',
+		durationMs: 0,
+		action: { label: 'Copy report' },
+	} );
+	expect( notice?.description ).toContain( 'Settings changed: Site title' );
+	expect( notice?.description ).toContain( 'Posts: 2 added, 1 updated, 1 removed' );
+	await notice?.action?.onClick();
+	expect( connector.copyText ).toHaveBeenCalledWith( notice?.description );
+} );

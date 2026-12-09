@@ -10,9 +10,14 @@ import {
 	pollImportStatus,
 } from '../api';
 import { wpcomSites } from '../index';
+import { readPushSnapshot } from '../push-change-report';
 import { createTusUpload } from '../upload';
 
 vi.mock( '../api' );
+vi.mock( '../push-change-report', async ( importOriginal ) => ( {
+	...( await importOriginal< typeof import('../push-change-report') >() ),
+	readPushSnapshot: vi.fn(),
+} ) );
 vi.mock( '../upload' );
 
 const config = { token: 'token' };
@@ -88,6 +93,9 @@ describe( 'pull.latestBackupId', () => {
 } );
 
 describe( 'push', () => {
+	const unchangedReport = {
+		changeReport: { settings: { changed: [], unavailable: [] } },
+	};
 	const archive = {
 		kind: 'archive' as const,
 		file: Readable.from( [ 'archive' ] ),
@@ -99,6 +107,10 @@ describe( 'push', () => {
 
 	beforeEach( () => {
 		vi.useFakeTimers();
+		vi.mocked( readPushSnapshot ).mockResolvedValue( {
+			options: { title: 'Live', tagline: '', theme: 'theme', plugins: [], comments: 'closed' },
+			content: undefined,
+		} );
 		vi.mocked( lacksJetpackBackup ).mockResolvedValue( false );
 		vi.mocked( createTusUpload ).mockImplementation( ( { onProgress } ) => {
 			onProgress?.( 100 );
@@ -177,7 +189,7 @@ describe( 'push', () => {
 				} );
 				expect( connection.launchAfterPush ).toBe( true );
 			} else {
-				expect( result ).toBeUndefined();
+				expect( result ).toEqual( unchangedReport );
 			}
 		}
 	);
@@ -192,7 +204,7 @@ describe( 'push', () => {
 
 		const pushed = push();
 		await vi.advanceTimersByTimeAsync( 5 * 60 * 60 * 1000 + 3000 );
-		await expect( pushed ).resolves.toBeUndefined();
+		await expect( pushed ).resolves.toEqual( unchangedReport );
 	} );
 
 	it( 'gives up when the live site never ends the import', async () => {
@@ -218,7 +230,7 @@ describe( 'push', () => {
 
 		const pushed = push();
 		await vi.runAllTimersAsync();
-		await expect( pushed ).resolves.toBeUndefined();
+		await expect( pushed ).resolves.toEqual( unchangedReport );
 	} );
 
 	it( 'says the update may still be running when status checks keep failing', async () => {
@@ -261,7 +273,35 @@ describe( 'push', () => {
 			status: 'finished',
 		} as never );
 
-		await expect( push() ).resolves.toBeUndefined();
+		await expect( push() ).resolves.toEqual( unchangedReport );
+	} );
+
+	it( 'compares the live site immediately before and after a database import', async () => {
+		const base = { tagline: '', theme: 'theme', plugins: [], comments: 'closed' };
+		vi.mocked( readPushSnapshot )
+			.mockResolvedValueOnce( { options: { ...base, title: 'Before' }, content: [] } )
+			.mockResolvedValueOnce( { options: { ...base, title: 'After' }, content: [] } );
+		vi.mocked( pollImportStatus ).mockResolvedValue( {
+			success: true,
+			status: 'finished',
+			backup_progress: null,
+			import_progress: null,
+		} );
+
+		await expect(
+			wpcomSites.push(
+				config,
+				{ id: 42, name: 'Live' },
+				archive,
+				{ optionsToSync: [ 'sqls' ] },
+				vi.fn()
+			)
+		).resolves.toMatchObject( { changeReport: { settings: { changed: [ 'title' ] } } } );
+		expect( readPushSnapshot ).toHaveBeenCalledTimes( 2 );
+		expect( readPushSnapshot ).toHaveBeenCalledWith( 'token', 42, true, undefined );
+		const [ before, after ] = vi.mocked( readPushSnapshot ).mock.invocationCallOrder;
+		expect( before ).toBeLessThan( vi.mocked( initiateImport ).mock.invocationCallOrder[ 0 ] );
+		expect( after ).toBeGreaterThan( vi.mocked( pollImportStatus ).mock.invocationCallOrder[ 0 ] );
 	} );
 
 	it( 'explains a database the live site failed to import', async () => {

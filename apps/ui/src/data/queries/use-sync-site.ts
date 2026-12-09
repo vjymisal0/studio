@@ -1,5 +1,6 @@
 import { formatProgressLabel } from '@studio/common/lib/progress-label';
 import { canCancelSyncActivity, isSyncCancelledError } from '@studio/common/lib/sync/cancel';
+import { describePushChangeReport } from '@studio/common/lib/sync/push-change-report';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { __, sprintf } from '@wordpress/i18n';
 import { useCallback, useEffect } from 'react';
@@ -289,6 +290,10 @@ export function useSettleSync() {
 				? /* translators: %s: site name */ sprintf( __( 'Changes pulled into %s' ), siteName )
 				: __( 'Changes pulled' );
 			const isPush = settled.direction === 'push';
+			const report =
+				isPush && 'changeReport' in settled && settled.changeReport
+					? describePushChangeReport( settled.changeReport )
+					: undefined;
 			if ( settled.kind === 'success' ) {
 				const remote = queryClient
 					.getQueryData< RemoteSite[] >( remoteSitesQueryKey( provider, siteId ) )
@@ -300,12 +305,22 @@ export function useSettleSync() {
 					isPush ? __( 'Changes published' ) : pulledTitle,
 					{
 						id: noticeId,
-						description: settled.warning,
-						action: viewSite && {
-							label: __( 'View site' ),
-							onClick: () => viewSite(),
-							dismissOnSuccess: ! settled.warning,
-						},
+						description: report ?? settled.warning,
+						durationMs: report ? 0 : undefined,
+						action: report
+							? {
+									label: __( 'Copy report' ),
+									onClick: async () => {
+										await connector.copyText( report );
+										toast.success( __( 'Report copied' ) );
+									},
+									dismissOnSuccess: false,
+							  }
+							: viewSite && {
+									label: __( 'View site' ),
+									onClick: () => viewSite(),
+									dismissOnSuccess: ! settled.warning,
+							  },
 					}
 				);
 			} else if ( settled.kind === 'error' ) {
@@ -317,7 +332,7 @@ export function useSettleSync() {
 				toast.error( title, {
 					id: noticeId,
 					description: isPush
-						? settled.message
+						? [ settled.message, report ].filter( Boolean ).join( '\n' )
 						: settled.localChangesApplied
 						? __( 'The site couldn’t restart.' )
 						: __( 'Open the Publish panel to try the pull again.' ),

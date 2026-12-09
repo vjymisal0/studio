@@ -151,18 +151,22 @@ describe( 'CLI: studio push', () => {
 	it.each( [ false, true ] )(
 		'records the successful push and retains intent only on launch failure: %s',
 		async ( failed ) => {
+			const changeReport = { settings: { changed: [ 'title' as const ], unavailable: [] } };
 			vi.mocked( getRemoteSites ).mockResolvedValue( [ { ...remoteSite, launchAfterPush: true } ] );
 			vi.mocked( wpcomSites.push ).mockImplementation(
 				async ( _config, _site, content, options, onStatus ) => {
 					await readArchive( content );
 					expect( options.launchAfterPush ).toBe( true );
 					onStatus( { phase: 'launching' } );
-					return failed ? { launchError: 'Changes pushed, but launch failed' } : undefined;
+					return {
+						changeReport,
+						...( failed && { launchError: 'Changes pushed, but launch failed' } ),
+					};
 				}
 			);
 			await expect(
 				runCommand( site.path, [ 'all' ], String( remoteSite.id ) )
-			).resolves.toBeDefined();
+			).resolves.toMatchObject( { changeReport } );
 			if ( failed ) {
 				expect( recordRemoteSitePublish ).not.toHaveBeenCalled();
 			} else {
@@ -173,7 +177,10 @@ describe( 'CLI: studio push', () => {
 					expect.anything()
 				);
 			}
-			expect( reported().at( -1 ) ).toMatchObject( { kind: failed ? 'error' : 'success' } );
+			expect( reported().at( -1 ) ).toMatchObject( {
+				kind: failed ? 'error' : 'success',
+				changeReport,
+			} );
 			expect( recordTracksEvent ).toHaveBeenCalledWith(
 				TRACKS_EVENTS.SYNC_PUSH,
 				expect.objectContaining( { success: true } )

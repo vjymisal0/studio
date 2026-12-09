@@ -1,10 +1,13 @@
 // WordPress.com is the Studio sign-in, and its sites sync with local ones.
 export { getSignInUrl, type SignInUrlOptions } from './wpcom/descriptor';
 export {
+	pushChangeReportSchema,
+	pushesDatabase,
 	syncOptionSchema,
 	syncSiteSchema,
 	syncSupportValues,
 	type PullSyncOptions,
+	type PushChangeReport,
 	type PushSyncOptions,
 	type SyncOption,
 	type SyncSite,

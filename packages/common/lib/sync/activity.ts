@@ -1,3 +1,4 @@
+import { pushChangeReportSchema } from '@studio/providers/wpcom';
 import { z } from 'zod';
 
 // Phases a push moves through: Studio builds the archive, or renders a static copy from the
@@ -50,6 +51,7 @@ export const syncActivitySchema = z.discriminatedUnion( 'kind', [
 		remoteSiteId,
 		// Something the user should know about a sync that worked, e.g. a pulled site too big to push.
 		warning: z.string().optional(),
+		changeReport: pushChangeReportSchema.optional(),
 	} ),
 	z.object( {
 		kind: z.literal( 'cancelled' ),
@@ -65,6 +67,7 @@ export const syncActivitySchema = z.discriminatedUnion( 'kind', [
 		message: z.string(),
 		// The pull reached the local site, and only restarting the site failed.
 		localChangesApplied: z.boolean().optional(),
+		changeReport: pushChangeReportSchema.optional(),
 	} ),
 ] );
 

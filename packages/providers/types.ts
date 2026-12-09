@@ -10,7 +10,12 @@ import type { SpacefastConfig } from './spacefast/config';
 import type { Space } from './spacefast/descriptor';
 import type { SshSite } from './ssh/descriptor';
 import type { WpcomConfig } from './wpcom/config';
-import type { PullSyncOptions, PushSyncOptions, SyncSite } from './wpcom/sites/site';
+import type {
+	PullSyncOptions,
+	PushChangeReport,
+	PushSyncOptions,
+	SyncSite,
+} from './wpcom/sites/site';
 import type { XaiConfig } from './xai/config';
 import type { Api, Model } from '@earendil-works/pi-ai';
 import type { ComponentType, ReactNode } from 'react';
@@ -470,7 +475,7 @@ export interface SitesServices< Config, Site extends RemoteSite > {
 		options: PushSyncOptions & { preview?: PreviewOptions },
 		onStatus: ( status: PushStatus ) => void,
 		signal?: AbortSignal
-	): Promise< void | { launchError: string } >;
+	): Promise< void | { launchError?: string; changeReport?: PushChangeReport } >;
 	previews?: {
 		// Builds a new preview from the content, and resolves once it can be opened.
 		create(
