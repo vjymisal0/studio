@@ -7,11 +7,12 @@ const CERTIFICATE_TRUST_QUERY_KEY = [ 'certificate-trust' ] as const;
 
 // Rechecked on focus, so trusting the certificate outside Studio (Keychain
 // Access on macOS) shows up when the user comes back.
-export function useCertificateTrust() {
+export function useCertificateTrust( enabled = true ) {
 	const connector = useConnector();
 	return useQuery( {
 		queryKey: CERTIFICATE_TRUST_QUERY_KEY,
 		queryFn: () => connector.isCertificateTrusted(),
+		enabled,
 		meta: { persist: false },
 	} );
 }

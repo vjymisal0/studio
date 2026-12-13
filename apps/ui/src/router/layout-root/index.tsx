@@ -4,9 +4,12 @@ import { getSitePortValidationError } from '@studio/common/lib/site-port';
 import { useQueryClient } from '@tanstack/react-query';
 import { createRootRouteWithContext, Outlet, useNavigate, useParams } from '@tanstack/react-router';
 import { useEffect, useRef } from 'react';
+import { __ } from '@wordpress/i18n';
+import { dismissToast, toast } from '@/data/app-messages';
 import { useConnector } from '@/data/core';
+import { useCertificateTrust } from '@/data/queries/use-certificate-trust';
 import { SESSIONS_QUERY_KEY } from '@/data/queries/use-sessions';
-import { SITES_QUERY_KEY } from '@/data/queries/use-sites';
+import { SITES_QUERY_KEY, useSites } from '@/data/queries/use-sites';
 import { isSettingsSection } from '@/data/settings-sections';
 import { OpenSettingsContext, useOpenSettings } from '@/data/use-open-settings';
 import { SessionUIProvider } from '@/data/use-session-ui';
@@ -36,6 +39,28 @@ function AppMenuNavigation() {
 
 function AiCreditsPurchaseResult() {
 	useAiCreditsPurchaseResult();
+	return null;
+}
+
+function CertificateTrustWarning() {
+	const connector = useConnector();
+	const { data: sites } = useSites();
+	const siteId = sites?.find( ( site ) => site.running && site.customDomain && site.enableHttps )
+		?.id;
+	const { data: trusted } = useCertificateTrust( connector.capabilities.localMachine && !! siteId );
+	const openSettings = useOpenSettings();
+	useEffect( () => {
+		if ( ! connector.capabilities.localMachine || ! siteId || trusted !== false ) return;
+		const id = toast.warning( __( 'Browsers don’t trust your local HTTPS certificate' ), {
+			id: 'untrusted-local-certificate',
+			durationMs: 0,
+			action: {
+				label: __( 'Open HTTPS settings' ),
+				onClick: () => openSettings( 'site', siteId, 'https' ),
+			},
+		} );
+		return () => dismissToast( id );
+	}, [ connector.capabilities.localMachine, siteId, trusted, openSettings ] );
 	return null;
 }
 
@@ -146,6 +171,7 @@ function RootLayout() {
 		<OpenSettingsContext.Provider value={ openSettings }>
 			<SessionUIProvider>
 				<AppMenuNavigation />
+				<CertificateTrustWarning />
 				<AiCreditsPurchaseResult />
 				<DeeplinkListenersReady />
 				<DeletedSiteRedirect />

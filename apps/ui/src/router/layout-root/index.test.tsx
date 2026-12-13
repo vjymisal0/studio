@@ -53,3 +53,30 @@ describe( 'DeletedSiteRedirect', () => {
 		expect( history.location.pathname ).toBe( '/sessions/doomed-session' );
 	} );
 } );
+
+describe( 'HTTPS certificate recovery', () => {
+	it( 'opens HTTPS settings when a site starts with an untrusted certificate', async () => {
+		const site = makeSite( { customDomain: 'bakery.local', enableHttps: true } );
+		const connector = createFakeConnector( { sites: [ site ] } );
+		const { user, history } = renderApp( { connector, path: `/sites/${ site.id }` } );
+		await waitFor( () => expect( connector.getSites ).toHaveBeenCalled() );
+		expect( connector.isCertificateTrusted ).not.toHaveBeenCalled();
+
+		await act( () => connector.startSite( site.id ) );
+		await user.click( await screen.findByRole( 'button', { name: 'Open HTTPS settings' } ) );
+		const https = await screen.findByRole( 'switch', { name: 'Enable HTTPS' } );
+		await waitFor( () => expect( https ).toHaveFocus() );
+		expect( history.location.search ).toContain( `settingsSite=${ site.id }` );
+	} );
+
+	it( 'clears the warning when the certificate becomes trusted', async () => {
+		const site = makeSite( { running: true, customDomain: 'bakery.local', enableHttps: true } );
+		const connector = createFakeConnector( { sites: [ site ] } );
+		const { queryClient } = renderApp( { connector, path: `/sites/${ site.id }` } );
+		const action = await screen.findByRole( 'button', { name: 'Open HTTPS settings' } );
+
+		connector.isCertificateTrusted.mockResolvedValue( true );
+		await act( () => queryClient.invalidateQueries( { queryKey: [ 'certificate-trust' ] } ) );
+		await waitFor( () => expect( action ).not.toBeInTheDocument(), { timeout: 4000 } );
+	} );
+} );
